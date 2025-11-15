@@ -1,8 +1,7 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
-const { exec } = require('child_process');
-const { promisify } = require('util');
-const execAsync = promisify(exec);
+const fs = require('fs');
+const path = require('path');
 const { sampleHtmlWithYale } = require('./test-utils');
 const nock = require('nock');
 
@@ -17,13 +16,17 @@ describe('Integration Tests', () => {
     nock.disableNetConnect();
     nock.enableNetConnect('127.0.0.1');
     
-    // Create a temporary test app file
-    await execAsync('cp app.js app.test.js');
-    await execAsync(`sed -i '' 's/const PORT = 3001/const PORT = ${TEST_PORT}/' app.test.js`);
+    // Create a temporary test app file (cross-platform)
+    const appPath = path.join(__dirname, '..', 'app.js');
+    const testAppPath = path.join(__dirname, '..', 'app.test.js');
+    
+    let appContent = fs.readFileSync(appPath, 'utf8');
+    appContent = appContent.replace('const PORT = 3001', `const PORT = ${TEST_PORT}`);
+    fs.writeFileSync(testAppPath, appContent);
     
     // Start the test server
-    server = require('child_process').spawn('node', ['app.test.js'], {
-      detached: true,
+    server = require('child_process').spawn('node', [testAppPath], {
+      detached: false,
       stdio: 'ignore'
     });
     
@@ -32,11 +35,22 @@ describe('Integration Tests', () => {
   }, 10000); // Increase timeout for server startup
 
   afterAll(async () => {
-    // Kill the test server and clean up
+    // Kill the test server and clean up (cross-platform)
     if (server && server.pid) {
-      process.kill(-server.pid);
+      // Windows-compatible process kill
+      if (process.platform === 'win32') {
+        require('child_process').exec(`taskkill /pid ${server.pid} /T /F`);
+      } else {
+        process.kill(-server.pid);
+      }
     }
-    await execAsync('rm app.test.js');
+    
+    // Delete test file (cross-platform)
+    const testAppPath = path.join(__dirname, '..', 'app.test.js');
+    if (fs.existsSync(testAppPath)) {
+      fs.unlinkSync(testAppPath);
+    }
+    
     nock.cleanAll();
     nock.enableNetConnect();
   });
